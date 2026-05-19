@@ -83,7 +83,7 @@
 
                                     <dl>
                                         <dt>Marke:</dt>
-                                        <dd>{{ extendedDataArray.brand }}</dd>
+                                        <dd>{{ lineItem.product.translated.manufacturerName|default(lineItem.product.manufacturer.translated.name|default(lineItem.product.manufacturer.name|default('-'))) }}</dd>
                                     </dl>
 
                                     <dl>
@@ -169,15 +169,39 @@
                                 <a href="{{ path('frontend.detail.page', { productId: lineItem.productId }) }}">
                                     {{ lineItem.product.translated.name }}
                                 </a>
-                                <dl>
-                                    {% for option in lineItem.product.options %}
-                                        <dt>{{ option.group.translated.name }}: {{ option.translated.name }}</dt>
-                                    {% endfor %}
-                                </dl>
-                                <a href="{{ path('frontend.myfav.inquiry.delete', { id: lineItem.id}) }}">
+
+                                <span class="caret-toggle" data-section="infoSection{{ lineItem.id }}"></span>
+
+                                <div class="toggle-section" id="infoSection{{ lineItem.id }}" style="display: none;">
                                     
-                                    {{ 'myfavInquiry.confirm.delete'|trans }}
-                                </a>
+                                        {% for option in lineItem.product.options %}
+                                            <dl><dt>{{ option.group.translated.name }}:</dt><dd>{{ option.translated.name }}</dd></dl>
+                                        {% endfor %}
+                                    
+
+                                    <dl>
+                                        <dt>Marke:</dt>
+                                        <dd>{{ lineItem.product.translated.manufacturerName|default(lineItem.product.manufacturer.translated.name|default(lineItem.product.manufacturer.name|default('-'))) }}</dd>
+                                    </dl>
+
+                                    <a href="{{ path('frontend.myfav.inquiry.delete', { id: lineItem.id}) }}">
+                                        {{ 'myfavInquiry.confirm.delete'|trans }}
+                                    </a>
+
+                                    {% if 
+                                        lineItem.extensions.myfavZweidehProductData is defined and
+                                        lineItem.extensions.myfavZweidehProductData.designedPreviewImages is not null &&
+                                        lineItem.extensions.myfavZweidehProductData.designedPreviewImages|length > 1
+                                     %}
+                                        <div class="cart-item-img-more-container">
+                                            {% for previewImage in lineItem.extensions.myfavZweidehProductData.designedPreviewImages %}
+                                                {% if loop.index > 1 %}
+                                                    <img class="img-fluid cart-item-img cart-item-img-more" src="{{ url('frontend.home.page') }}{{ previewImage.realFilename }}" />
+                                                {% endif %}
+                                            {% endfor %}
+                                        </div>
+                                    {% endif %}
+                                </div>
                             </div>
                             <div class="col-sm-12 col-md-2 pt-1">
                                 <form action="{{ path('frontend.myfav.inquiry.quantity', { id: lineItem.id}) }}"

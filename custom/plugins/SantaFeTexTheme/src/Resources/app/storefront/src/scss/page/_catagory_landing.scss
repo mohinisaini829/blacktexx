@@ -224,3 +224,24 @@
         }
     }
 }
+.category-section {
+    .cms-element-text {
+        box-shadow: 0 0 4px 0 rgba(0,0,0,.2);
+        a.cat-url {
+            display: block;
+            text-align: center;
+            text-decoration: none;
+            width: 100%;
+            padding: 20px;
+            font-size: 1.5rem;
+            color: #4a545b;
+            font-weight: 600;
+        }
+        img {
+            display: block;
+            margin: 0 auto;
+            width: 100%;
+
+        }
+    }
+}

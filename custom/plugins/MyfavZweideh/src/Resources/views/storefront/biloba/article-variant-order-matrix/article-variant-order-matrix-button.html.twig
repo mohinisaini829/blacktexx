@@ -84,6 +84,11 @@
         </div>
     {% else %}
         <div class="login-submit">
+            {% if 'logged-in' not in context.states %}
+                <div class="product-detail-login-hint mt-2">
+                    For more prices, please register.
+                </div>
+            {% endif %}
             <button type="submit" class="btn btn-primary">
                 <a href="/account/login">Login And Buy</a>
             </button>

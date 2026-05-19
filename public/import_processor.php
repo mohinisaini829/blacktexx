@@ -27,6 +27,7 @@ ini_set('log_errors', 1);
 define('UPLOAD_DIR', __DIR__ . '/csv-imports/');
 define('LOG_DIR', __DIR__ . '/import-logs/');
 define('QUEUE_DIR', __DIR__ . '/import-queue/');
+define('TEMP_UPLOAD_DIR', UPLOAD_DIR . 'temp/');
 
 require_once __DIR__ . '/db_config.php';
 
@@ -37,10 +38,14 @@ class ImportProcessor {
     private $categoryMapping;
     private $vendorName;
     private $db;
+    private $uploadedSourcePath;
+    private $uploadedOriginalName;
     
     public function __construct() {
         $this->jobId = uniqid('job_', true);
         $this->db = Database::getConnection();
+        $this->uploadedSourcePath = null;
+        $this->uploadedOriginalName = null;
     }
     
     public function processRequest() {
@@ -54,8 +59,18 @@ class ImportProcessor {
                 throw new Exception('Import type not specified');
             }
             
-            if (!isset($_FILES['csv_file'])) {
+            $hasDirectUpload = isset($_FILES['csv_file']) && !empty($_FILES['csv_file']['name']);
+            $hasChunkedUpload = isset($_POST['uploaded_chunk_file']) && !empty($_POST['uploaded_chunk_file']);
+
+            if (!$hasDirectUpload && !$hasChunkedUpload) {
                 throw new Exception('No file uploaded');
+            }
+
+            if ($hasChunkedUpload) {
+                $this->uploadedSourcePath = $this->validateChunkedUploadPath($_POST['uploaded_chunk_file']);
+                $this->uploadedOriginalName = isset($_POST['original_file_name']) && !empty($_POST['original_file_name'])
+                    ? trim($_POST['original_file_name'])
+                    : basename($this->uploadedSourcePath);
             }
             
             $this->importType = $_POST['import_type'];
@@ -69,7 +84,7 @@ class ImportProcessor {
             file_put_contents("/tmp/import_debug.log", "Before handleFileUpload\n", FILE_APPEND);
             $uploadedFile = $this->handleFileUpload();
             file_put_contents("/tmp/import_debug.log", "After handleFileUpload: " . $uploadedFile . "\n", FILE_APPEND);
-            $originalFileName = $_FILES['csv_file']['name'];
+            $originalFileName = $this->uploadedOriginalName ?: $_FILES['csv_file']['name'];
             file_put_contents("/tmp/import_debug.log", "Original filename: " . $originalFileName . "\n", FILE_APPEND);
             
             // Direct processing - Generate vendor product CSV immediately
@@ -254,8 +269,49 @@ class ImportProcessor {
     
     private function handleFileUpload() {
         file_put_contents("/tmp/import_debug.log", "  handleFileUpload START\n", FILE_APPEND);
-        
-        $file = $_FILES['csv_file'];
+
+        if ($this->uploadedSourcePath) {
+            file_put_contents("/tmp/import_debug.log", "  Using chunked uploaded source: " . $this->uploadedSourcePath . "\n", FILE_APPEND);
+
+            $sourcePath = $this->uploadedSourcePath;
+            $sourceName = $this->uploadedOriginalName ?: basename($sourcePath);
+            $extension = strtolower(pathinfo($sourceName, PATHINFO_EXTENSION));
+
+            $allowedExtensions = ['csv', 'xls', 'xlsx', 'json'];
+            if (!in_array($extension, $allowedExtensions, true)) {
+                throw new Exception('Only CSV, XLS, XLSX, and JSON files are allowed');
+            }
+
+            $targetDir = UPLOAD_DIR . $this->importType . '/';
+            if (!is_dir($targetDir)) {
+                mkdir($targetDir, 0777, true);
+            }
+
+            $timestamp = date('Y-m-d_H-i-s');
+            if (($this->importType === 'product' || $this->importType === 'images' || $this->importType === 'tierprice') && $this->vendorName) {
+                $filename = $this->importType . '_' . $timestamp . '_' . $this->jobId . '.' . $extension;
+                $targetPath = $targetDir . $filename;
+
+                if (!@rename($sourcePath, $targetPath)) {
+                    if (!copy($sourcePath, $targetPath)) {
+                        throw new Exception('Failed to save uploaded file');
+                    }
+                    @unlink($sourcePath);
+                }
+
+                return $targetPath;
+            }
+
+            // Non-direct processing: continue using the existing conversion logic by emulating an uploaded file
+            $file = [
+                'name' => $sourceName,
+                'tmp_name' => $sourcePath,
+                'error' => UPLOAD_ERR_OK
+            ];
+        } else {
+            $file = $_FILES['csv_file'];
+        }
+
         file_put_contents("/tmp/import_debug.log", "  File error: " . $file['error'] . "\n", FILE_APPEND);
         
         // Validate file
@@ -390,12 +446,45 @@ class ImportProcessor {
             }
         } else {
             // For CSV files, just move them
-            if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
+            $moved = false;
+
+            if ($this->uploadedSourcePath) {
+                $moved = @rename($file['tmp_name'], $targetPath) || @copy($file['tmp_name'], $targetPath);
+                if ($moved) {
+                    @unlink($file['tmp_name']);
+                }
+            } else {
+                $moved = move_uploaded_file($file['tmp_name'], $targetPath);
+            }
+
+            if (!$moved) {
                 throw new Exception('Failed to move uploaded file');
             }
         }
         
         return $targetPath;
+    }
+
+    private function validateChunkedUploadPath($path) {
+        if (!is_string($path) || trim($path) === '') {
+            throw new Exception('Invalid uploaded file path');
+        }
+
+        $realPath = realpath($path);
+        if ($realPath === false || !file_exists($realPath)) {
+            throw new Exception('Uploaded temporary file not found');
+        }
+
+        if (!is_dir(TEMP_UPLOAD_DIR)) {
+            mkdir(TEMP_UPLOAD_DIR, 0777, true);
+        }
+
+        $realTempDir = realpath(TEMP_UPLOAD_DIR);
+        if ($realTempDir === false || strpos($realPath, $realTempDir) !== 0) {
+            throw new Exception('Invalid uploaded file location');
+        }
+
+        return $realPath;
     }
     
     private function createQueue($csvFile) {

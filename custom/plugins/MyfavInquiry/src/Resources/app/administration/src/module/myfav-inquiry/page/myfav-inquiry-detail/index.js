@@ -177,9 +177,13 @@ Component.register('myfav-inquiry-detail', {
                 return '';
             }
 
-            const baseImageUrl = 'https://blacktexx.com/';
+            const rawPath = String(designerLineItem.modifiedProductImage);
+            if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+                return rawPath;
+            }
 
-            return baseImageUrl + designerLineItem.modifiedProductImage;
+            const normalizedPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+            return `${window.location.origin}${normalizedPath}`;
         },
         
 

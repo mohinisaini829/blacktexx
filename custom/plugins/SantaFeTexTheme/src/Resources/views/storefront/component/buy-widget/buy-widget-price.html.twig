@@ -1,6 +1,7 @@
 {% sw_extends '@Storefront/storefront/component/buy-widget/buy-widget-price.html.twig' %}
 
 {% block buy_widget_price_block %}
+    {% set isLoggedIn = context.customer is not null or ('logged-in' in context.states) %}
     <div class="row">
         {% set lastQuantity = 0 %}
         {% for price in product.calculatedPrices %}
@@ -25,7 +26,7 @@
                 {% endif %}
             </div>
             {% set lastQuantity = price.quantity %}
-            {% if price.quantity > 50 %}
+            {% if not isLoggedIn and loop.index >= 3 %}
                 {% break %}
             {% endif %}
         {% endfor %}

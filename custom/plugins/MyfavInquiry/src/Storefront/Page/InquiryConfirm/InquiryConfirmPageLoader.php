@@ -90,6 +90,7 @@ class InquiryConfirmPageLoader
                 $productCriteria->addAssociation('options.group');
                 $productCriteria->addAssociation('cover.media.thumbnails');
                 $productCriteria->addAssociation('media');
+                $productCriteria->addAssociation('manufacturer');
                 $products = $this->productRepository->search(
                     $productCriteria,
                     $salesChannelContext

@@ -315,23 +315,23 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                         error_log("[ROSS] No category found for this product (Category Shop is empty)");
                     }
 
-                    $gender     =   $data['Gender/Sex'];
-                    if (!empty($gender)){
+                    $gender     =   (string)($data['Gender/Sex'] ?? '');
+                    if ($gender !== ''){
                         $gender     = str_replace(";", "/", $gender);
                     }
 
-                    $Supplier     =   $data['Supplier'];
-                    if (!empty($Supplier)){
+                    $Supplier     =   (string)($data['Supplier'] ?? '');
+                    if ($Supplier !== ''){
                         $Supplier     = str_replace(";", "|", $Supplier);
                     }
 
-                    $partnerArticle     =   $data['Partner Article'];
-                    if (!empty($partnerArticle)){
+                    $partnerArticle     =   (string)($data['Partner Article'] ?? '');
+                    if ($partnerArticle !== ''){
                         $partnerArticle     = str_replace(";", "|", $partnerArticle);
                     }
 
-                    $description     =   $data['Web Shop Article Description'];
-                    if (!empty($description)){
+                    $description     =   (string)($data['Web Shop Article Description'] ?? '');
+                    if ($description !== ''){
                         $description     = str_replace(";", "|", $description);
                     }
 

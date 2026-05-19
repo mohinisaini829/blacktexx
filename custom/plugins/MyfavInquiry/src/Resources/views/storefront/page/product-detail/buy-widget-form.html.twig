@@ -1,17 +1,22 @@
 {% sw_extends '@Storefront/storefront/page/product-detail/buy-widget-form.html.twig' %}
 
 {% block page_product_detail_buy_button_container %}
-    {{ parent() }}
+    {% set isSimpleProduct = page.product.childCount|default(0) == 0 %}
+
+    {% if not isSimpleProduct %}
+        {{ parent() }}
+    {% endif %}
+
     {% set MyfavInquiryAddPluginOptions = {
         target: path('frontend.myfav.inquiry.add'),
         csrf_token: csrf_token('frontend.myfav.inquiry.add')
     } %}
-    <div class="offset-4 col-8 mt-2">
+    <div class="col-12 mt-2{% if not isSimpleProduct %} offset-4 col-8{% endif %}">
         <button
             formaction="{{ path('frontend.myfav.inquiry.add') }}"
             name="inquiry"
             value="1"
-            class="btn btn-secondary myfav-inquiry-add"
+            class="btn btn-secondary myfav-inquiry-add btn-block"
             data-myfav-inquiry-add-plugin-options="{{ MyfavInquiryAddPluginOptions|json_encode }}"
         >
             {{ 'myfavInquiry.add'|trans|sw_sanitize }}

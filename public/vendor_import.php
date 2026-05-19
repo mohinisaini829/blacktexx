@@ -538,43 +538,26 @@ try {
             card.addEventListener('click', function() {
                 document.querySelectorAll('.option-card').forEach(c => c.classList.remove('selected'));
                 this.classList.add('selected');
-                // Ensure the radio input is checked
-                const radio = this.querySelector('input[name="import_type"]');
-                if (radio) radio.checked = true;
                 document.getElementById('uploadForm').classList.add('active');
-                updateCategoryMappingSection();
+                
+                // Show category mapping only for product import
+                const importType = this.querySelector('input[name="import_type"]').value;
+                const categorySection = document.getElementById('categoryMappingSection');
+                const loadCategoriesBtn = document.getElementById('loadCategoriesBtn');
+                if (importType === 'product') {
+                    categorySection.style.display = 'block';
+                    loadCategoriesBtn.disabled = false;
+                    loadCategoriesBtn.style.opacity = '1';
+                } else {
+                    categorySection.style.display = 'none';
+                    categorySection.style.visibility = 'hidden';
+                    loadCategoriesBtn.disabled = true;
+                    loadCategoriesBtn.style.opacity = '0.5';
+                    loadCategoriesBtn.style.cursor = 'not-allowed';
+                    loadCategoriesBtn.style.pointerEvents = 'none';
+                }
             });
         });
-
-        // Also update on radio change (keyboard navigation or programmatic)
-        document.querySelectorAll('input[name="import_type"]').forEach(radio => {
-            radio.addEventListener('change', updateCategoryMappingSection);
-        });
-
-        function updateCategoryMappingSection() {
-            const importTypeRadio = document.querySelector('input[name="import_type"]:checked');
-            const importType = importTypeRadio ? importTypeRadio.value : '';
-            const categorySection = document.getElementById('categoryMappingSection');
-            const loadCategoriesBtn = document.getElementById('loadCategoriesBtn');
-            if (importType === 'product') {
-                categorySection.style.display = 'block';
-                loadCategoriesBtn.disabled = false;
-                loadCategoriesBtn.style.opacity = '1';
-                loadCategoriesBtn.style.cursor = '';
-                loadCategoriesBtn.style.pointerEvents = '';
-                categorySection.style.visibility = 'visible';
-            } else {
-                categorySection.style.display = 'none';
-                categorySection.style.visibility = 'hidden';
-                loadCategoriesBtn.disabled = true;
-                loadCategoriesBtn.style.opacity = '0.5';
-                loadCategoriesBtn.style.cursor = 'not-allowed';
-                loadCategoriesBtn.style.pointerEvents = 'none';
-            }
-        }
-
-        // On page load, ensure correct state
-        document.addEventListener('DOMContentLoaded', updateCategoryMappingSection);
         
         // Handle file input
         document.getElementById('csvFile').addEventListener('change', function(e) {
@@ -710,6 +693,52 @@ try {
             `;
             container.appendChild(row);
         }
+
+        async function uploadFileInChunks(file, submitBtn) {
+            const chunkSize = 256 * 1024;
+            const totalChunks = Math.ceil(file.size / chunkSize);
+            const uploadId = (window.crypto && crypto.randomUUID)
+                ? crypto.randomUUID().replace(/-/g, '')
+                : (Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+            for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+                const start = chunkIndex * chunkSize;
+                const end = Math.min(start + chunkSize, file.size);
+                const chunkBlob = file.slice(start, end);
+
+                const chunkFormData = new FormData();
+                chunkFormData.append('chunk', chunkBlob, file.name + '.part');
+                chunkFormData.append('upload_id', uploadId);
+                chunkFormData.append('chunk_index', String(chunkIndex));
+                chunkFormData.append('total_chunks', String(totalChunks));
+                chunkFormData.append('file_name', file.name);
+
+                submitBtn.textContent = `Uploading file... ${chunkIndex + 1}/${totalChunks}`;
+
+                const chunkResponse = await fetch('upload_chunk.php', {
+                    method: 'POST',
+                    body: chunkFormData
+                });
+
+                let chunkResult;
+                try {
+                    chunkResult = await chunkResponse.json();
+                } catch (error) {
+                    const fallbackText = await chunkResponse.text();
+                    throw new Error('Chunk upload failed: ' + fallbackText.slice(0, 200));
+                }
+
+                if (!chunkResponse.ok || !chunkResult.success) {
+                    throw new Error(chunkResult.message || `Chunk upload failed at part ${chunkIndex + 1}`);
+                }
+
+                if (chunkResult.completed) {
+                    return chunkResult;
+                }
+            }
+
+            throw new Error('Upload incomplete, could not assemble file');
+        }
         
         // Handle form submission
         document.getElementById('importForm').addEventListener('submit', async function(e) {
@@ -717,15 +746,35 @@ try {
             
             const formData = new FormData(this);
             const submitBtn = this.querySelector('.submit-btn');
+            const fileInput = document.getElementById('csvFile');
+            const selectedFile = fileInput.files && fileInput.files.length ? fileInput.files[0] : null;
+
+            if (!selectedFile) {
+                alert('❌ Please select a file first');
+                return;
+            }
             
             submitBtn.disabled = true;
-            submitBtn.textContent = 'Processing...';
+            submitBtn.textContent = 'Uploading file...';
             
             try {
+                const chunkUploadResult = await uploadFileInChunks(selectedFile, submitBtn);
+
+                formData.delete('csv_file');
+                formData.append('uploaded_chunk_file', chunkUploadResult.uploaded_chunk_file);
+                formData.append('original_file_name', chunkUploadResult.original_file_name || selectedFile.name);
+
+                submitBtn.textContent = 'Processing...';
+
                 const response = await fetch('import_processor.php', {
                     method: 'POST',
                     body: formData
                 });
+
+                if (!response.ok) {
+                    const errorBody = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${errorBody.slice(0, 200)}`);
+                }
                 
                 const result = await response.json();
                 
@@ -763,7 +812,7 @@ try {
                     }
                 } else {
                     // Show error message
-                    const errMsg = result.message || 'An error occurred during import'; ``
+                    const errMsg = result.message || 'An error occurred during import';
                     alert('❌ ' + errMsg);
                     submitBtn.disabled = false;
                     submitBtn.textContent = 'Start Import Process';
@@ -785,7 +834,6 @@ try {
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
                 let buffer = '';
-                let gotCompleteEvent = false;
                 
                 while (true) {
                     const {done, value} = await reader.read();
@@ -811,7 +859,6 @@ try {
                             } else if (data.type === 'log') {
                                 console.log('[' + data.level + '] ' + data.message);
                             } else if (data.type === 'complete') {
-                                gotCompleteEvent = true;
                                 alert('✅ Import Completed!\\n\\nProcessed: ' + data.processed + '\\nCreated: ' + data.created + '\\nSkipped: ' + data.skipped + '\\nErrors: ' + data.errors);
                                 document.querySelector('.submit-btn').disabled = false;
                                 document.querySelector('.submit-btn').textContent = 'Start Import Process';
@@ -819,38 +866,6 @@ try {
                         } catch (e) {
                             console.error('JSON parse error:', e, line);
                         }
-                    }
-                }
-
-                // Process any trailing buffered line
-                if (buffer && buffer.trim()) {
-                    try {
-                        const data = JSON.parse(buffer.trim());
-                        if (data.type === 'complete') {
-                            gotCompleteEvent = true;
-                            alert('✅ Import Completed!\\n\\nProcessed: ' + data.processed + '\\nCreated: ' + data.created + '\\nSkipped: ' + data.skipped + '\\nErrors: ' + data.errors);
-                        }
-                    } catch (e) {
-                        console.warn('Trailing buffer parse skipped:', e);
-                    }
-                }
-
-                // Fallback: if stream ended without complete event, verify final status from progress endpoint
-                if (!gotCompleteEvent) {
-                    try {
-                        const statusResponse = await fetch('import_progress.php?job_id=' + encodeURIComponent(jobId));
-                        const statusData = await statusResponse.json();
-                        if (statusData && (statusData.status === 'completed' || statusData.status === 'failed')) {
-                            document.querySelector('.submit-btn').disabled = false;
-                            document.querySelector('.submit-btn').textContent = 'Start Import Process';
-                            if (statusData.status === 'completed') {
-                                alert('✅ Import completed.');
-                            } else {
-                                alert('⚠️ Import finished with failure status. Please check logs.');
-                            }
-                        }
-                    } catch (statusErr) {
-                        console.warn('Status fallback check failed:', statusErr);
                     }
                 }
             } catch (error) {

@@ -102,6 +102,8 @@ class DesignerDataController extends AbstractController
                             }
                         }
 
+                        $extendedData = $this->ensureModifiedImageFilePath($extendedData, $request);
+
                         $lineItemsExtendedData[$lineItem->getId()] = $extendedData;
                     } catch (\Exception $e) {
                         continue;
@@ -163,5 +165,45 @@ class DesignerDataController extends AbstractController
     private function getInquiryItems(Context $context, string $inquiryId): mixed
     {
         return $this->inquiryService->getInquiryItems($context, $inquiryId);
+    }
+
+    private function ensureModifiedImageFilePath(array $extendedData, Request $request): array
+    {
+        $modifiedProductImage = (string) ($extendedData['modifiedProductImage'] ?? '');
+        if ($modifiedProductImage === '' || $this->isImageFilePath($modifiedProductImage)) {
+            return $extendedData;
+        }
+
+        $documentRoot = (string) $request->server->get('DOCUMENT_ROOT', '');
+        if ($documentRoot === '') {
+            return $extendedData;
+        }
+
+        $normalizedPath = '/' . ltrim($modifiedProductImage, '/');
+        $folderPath = rtrim($documentRoot, '/') . $normalizedPath;
+        if (!is_dir($folderPath)) {
+            return $extendedData;
+        }
+
+        $images = glob($folderPath . '/*.{jpg,jpeg,png,gif,webp,avif,JPG,JPEG,PNG,GIF,WEBP,AVIF}', GLOB_BRACE);
+        if (!is_array($images) || empty($images)) {
+            return $extendedData;
+        }
+
+        sort($images, SORT_NATURAL | SORT_FLAG_CASE);
+        $firstImagePath = (string) $images[0];
+        $resolvedPath = str_replace(rtrim($documentRoot, '/'), '', $firstImagePath);
+        if ($resolvedPath !== '') {
+            $extendedData['modifiedProductImage'] = $resolvedPath;
+        }
+
+        return $extendedData;
+    }
+
+    private function isImageFilePath(string $path): bool
+    {
+        $extension = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
+
+        return in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'], true);
     }
 }

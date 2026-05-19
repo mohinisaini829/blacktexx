@@ -56,6 +56,31 @@ function rowHasCategoryHeader(array $row): bool
     return false;
 }
 
+function isHeaderLikeCategoryValue(string $value): bool
+{
+    $value = trim($value);
+    if ($value === '') {
+        return true;
+    }
+
+    $normalized = mb_strtolower($value, 'UTF-8');
+    $normalized = preg_replace('/\s+/u', ' ', $normalized) ?? $normalized;
+
+    $blocked = [
+        'category',
+        'categories',
+        'category original',
+        'category shop',
+        'kategorie shop',
+        'gruppe original',
+        'produktart',
+        'article shop group',
+        'artikel shop gruppe',
+    ];
+
+    return in_array($normalized, $blocked, true);
+}
+
 function findHeaderRowIndex(array $rows, int $maxScanRows = 5): int
 {
     $limit = min($maxScanRows, count($rows));
@@ -64,6 +89,69 @@ function findHeaderRowIndex(array $rows, int $maxScanRows = 5): int
             return $i;
         }
     }
+    return -1;
+}
+
+function findRossHeaderRowIndex(array $rows, int $maxScanRows = 8): int
+{
+    $limit = min($maxScanRows, count($rows));
+    $preferred = [
+        'category shop',
+        'kategorie shop',
+        'article shop group',
+        'artikel shop gruppe',
+    ];
+
+    for ($i = 0; $i < $limit; $i++) {
+        foreach ($rows[$i] as $cell) {
+            $value = mb_strtolower(trim((string)$cell), 'UTF-8');
+            if ($value !== '' && in_array($value, $preferred, true)) {
+                return $i;
+            }
+        }
+    }
+
+    return findHeaderRowIndex($rows, $maxScanRows);
+}
+
+function findCategoryColumnIndex(array $headers, bool $isRoss = false): int
+{
+    $normalized = [];
+    foreach ($headers as $index => $header) {
+        $normalized[$index] = mb_strtolower(trim((string)$header), 'UTF-8');
+    }
+
+    $preferredExact = $isRoss
+        ? ['category shop', 'kategorie shop', 'article shop group', 'artikel shop gruppe', 'category', 'categories']
+        : ['category shop', 'article shop group', 'category', 'categories', 'kategorie shop', 'artikel shop gruppe'];
+
+    foreach ($preferredExact as $target) {
+        foreach ($normalized as $index => $headerLower) {
+            if ($headerLower === $target) {
+                return $index;
+            }
+        }
+    }
+
+    foreach ($normalized as $index => $headerLower) {
+        if ($headerLower === '') {
+            continue;
+        }
+
+        if (strpos($headerLower, 'original') !== false) {
+            continue;
+        }
+
+        $isCategoryLike =
+            strpos($headerLower, 'categor') !== false ||
+            strpos($headerLower, 'kategorie') !== false ||
+            strpos($headerLower, 'shop group') !== false;
+
+        if ($isCategoryLike) {
+            return $index;
+        }
+    }
+
     return -1;
 }
 
@@ -112,6 +200,8 @@ try {
     // Handle different file types
     $headers = [];
     $rows = [];
+    $vendorName = strtolower(trim((string)($_POST['vendor_name'] ?? $_POST['vendor'] ?? '')));
+    $isRoss = ($vendorName === 'ross');
     
     // For JSON files (newwave), extract categories from embedded data structure
     if ($extension === 'json') {
@@ -214,13 +304,9 @@ try {
             }
             
             // Find header row
-            $headerRowIndex = -1;
-            for ($i = 0; $i < min(5, count($allRows)); $i++) {
-                if (rowHasCategoryHeader($allRows[$i])) {
-                    $headerRowIndex = $i;
-                    break;
-                }
-            }
+            $headerRowIndex = $isRoss
+                ? findRossHeaderRowIndex($allRows, 8)
+                : findHeaderRowIndex($allRows, 5);
             
             if ($headerRowIndex === -1) {
                 $headers = $allRows[0] ?? [];
@@ -228,26 +314,7 @@ try {
                 $headers = $allRows[$headerRowIndex];
             }
             
-            // Find category column
-            $categoryColumnIndex = -1;
-            foreach ($headers as $index => $header) {
-                $headerTrimmed = trim((string)$header);
-                $headerLower = strtolower($headerTrimmed);
-                
-                if ($headerLower === 'category shop' ||
-                    $headerLower === 'article shop group' ||
-                    $headerTrimmed === 'Article Shop Group' ||
-                    $headerTrimmed === 'Category Shop') {
-                    $categoryColumnIndex = $index;
-                    break;
-                }
-                
-                if (strpos($headerLower, 'categor') !== false || 
-                    strpos($headerLower, 'shop group') !== false) {
-                    $categoryColumnIndex = $index;
-                    break;
-                }
-            }
+            $categoryColumnIndex = findCategoryColumnIndex($headers, $isRoss);
             
             if ($categoryColumnIndex === -1) {
                 echo json_encode([
@@ -266,7 +333,7 @@ try {
             for ($i = $startRow; $i < count($allRows); $i++) {
                 if (isset($allRows[$i][$categoryColumnIndex])) {
                     $categoryValue = trim((string)$allRows[$i][$categoryColumnIndex]);
-                    if (!empty($categoryValue) && !in_array($categoryValue, $uniqueCategories)) {
+                    if (!isHeaderLikeCategoryValue($categoryValue) && !in_array($categoryValue, $uniqueCategories, true)) {
                         $uniqueCategories[] = $categoryValue;
                     }
                 }
@@ -305,13 +372,14 @@ try {
             throw new Exception('CSV file is empty or has no headers');
         }
 
-        $headerRowIndex = findHeaderRowIndex($allRows);
+        $headerRowIndex = $isRoss ? findRossHeaderRowIndex($allRows, 8) : findHeaderRowIndex($allRows);
         if ($headerRowIndex === -1) {
             $headers = $allRows[0] ?? [];
             $rows = array_slice($allRows, 1, $maxRows);
         } else {
             $headers = $allRows[$headerRowIndex];
-            $rows = array_slice($allRows, $headerRowIndex + 1, $maxRows);
+            $startIndex = $headerRowIndex + 1;
+            $rows = array_slice($allRows, $startIndex, $maxRows);
         }
     }
     
@@ -319,32 +387,7 @@ try {
         throw new Exception('File has no header row');
     }
     
-    // Find category column index
-    $categoryColumnIndex = -1;
-    foreach ($headers as $index => $header) {
-        $headerTrimmed = trim($header);
-        $headerLower = strtolower($headerTrimmed);
-        
-        // Check for category-related columns (vendor-specific patterns)
-        // Exact matches
-        if ($headerLower === 'category' ||
-            $headerLower === 'categories' ||
-            $headerLower === 'category shop' ||
-            $headerLower === 'article shop group' ||
-            $headerTrimmed === 'Article Shop Group' ||
-            $headerTrimmed === 'Category Shop') {
-            $categoryColumnIndex = $index;
-            break;
-        }
-        
-        // Partial matches
-        if (strpos($headerLower, 'categor') !== false || 
-            strpos($headerLower, 'shop group') !== false ||
-            strpos($headerLower, 'category') !== false) {
-            $categoryColumnIndex = $index;
-            break;
-        }
-    }
+    $categoryColumnIndex = findCategoryColumnIndex($headers, $isRoss);
     
     if ($categoryColumnIndex === -1) {
         // For CSV/Excel files without explicit category column, return empty categories
@@ -362,8 +405,8 @@ try {
     
     foreach ($rows as $row) {
         if (isset($row[$categoryColumnIndex]) && !empty($row[$categoryColumnIndex])) {
-            $categoryValue = trim($row[$categoryColumnIndex]);
-            if (!empty($categoryValue) && !in_array($categoryValue, $uniqueCategories)) {
+            $categoryValue = trim((string)$row[$categoryColumnIndex]);
+            if (!isHeaderLikeCategoryValue($categoryValue) && !in_array($categoryValue, $uniqueCategories, true)) {
                 $uniqueCategories[] = $categoryValue;
             }
         }

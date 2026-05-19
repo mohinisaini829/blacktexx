@@ -146,80 +146,7 @@ $parentIdSkuArr     =   [];
 $allowedTypes        =  ['text/csv', 'application/vnd.ms-excel', 'text/plain'];
 
 if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
-    // $file = $_FILES['csv_file'] ?? null;
-
-    // if (!$file || $file['error'] !== UPLOAD_ERR_OK) {
-    //     $message = "Upload failed with error code: " . ($file['error'] ?? 'no file');
-    // } else {
-    //     $fileType = mime_content_type($file['tmp_name']);
-
-    //     if (!in_array($fileType, $allowedTypes)) {
-    //         $message = "Invalid file type. Please upload a CSV / XLS file.";
-    //     } else {
-    //         try {
-    //             $spreadsheet = IOFactory::load($file['tmp_name']);
-    //             $sheet       = $spreadsheet->getActiveSheet();
-
-    //             $rowCount        = 1;
-    //             $header          = [];
-    //             $productCsvData  = [];
-
-    //             foreach ($sheet->getRowIterator() as $row) {
-    //                 // skip unwanted rows
-    //                 if (in_array($rowCount, [1,3,4,5])) {
-    //                     $rowCount++;
-    //                     continue;
-    //                 }
-
-    //                 $rowData      = [];
-    //                 $cellIterator = $row->getCellIterator();
-    //                 $cellIterator->setIterateOnlyExistingCells(false);
-
-    //                 foreach ($cellIterator as $cell) {
-    //                     if ($rowCount === 2) {
-    //                         $header[] = $cell->getValue() ?: "Unknown{$rowCount}";
-    //                     } else {
-    //                         $rowData[] = $cell->getCalculatedValue();
-    //                     }
-    //                 }
-
-    //                 if ($rowCount === 2) {
-    //                     $rowCount++;
-    //                     continue;
-    //                 }
-
-    //                 $data = array_combine($header, $rowData);
-
-    //                 if (empty($data['Article Number'])) {
-    //                     $rowCount++;
-    //                     continue;
-    //                 }
-    //                 // Get productId from Shopware by productNumber (Article Number)
-    //                 $context        =   Context::createDefaultContext();
-    //                 $criteria = new Criteria();
-    //                 $criteria->addFilter(new EqualsFilter('productNumber', $data['Article Number']));
-    //                 $productRepo = $container->get('product.repository');
-    //                 $product     = $productRepo->search($criteria, $context)->first();
-    //                 if ($product) {
-    //                     $productCsvData[] = [
-    //                         $product->getId(),
-    //                         "https://live.medialink.com/static/media/meeting.027690ec.jpg"
-    //                     ];
-    //                 }
-    //                 //$productCsvData[] = $proArr;
-
-    //                 $rowCount++;
-    //             }
-
-    //             createProductCsv($productCsvData, $container);
-    //             exit;
-
-    //         } catch (\Exception $e) {
-    //             echo 'Error loading file: ', $e->getMessage();
-    //         }
-    //     }
-    // }
-
+    
     $file = $_FILES['csv_file'] ?? null;
     $imageBaseDir = $kernel->getProjectDir().'/public/my-imports/ROSS/';
     $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http';
@@ -267,8 +194,18 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                         continue;
                     }
                     $colorCode = trim($data['Color Code'] ?? '');
-                    if ($colorCode !== '') {
-                        $colorGroups[$colorCode][] = $data;
+                    $colorFile = trim((string)($data['Color File'] ?? ''));
+                    $colorFileBase = preg_replace('/\.(jpg|jpeg|png)$/i', '', $colorFile);
+                    // 🔴 DEBUG: Log which products are being grouped
+                    $productNumber = trim((string)($data['Article Number'] ?? ''));
+                    if (!isset($GLOBALS['ROSS_DEBUG_LOG'])) {
+                        $GLOBALS['ROSS_DEBUG_LOG'] = [];
+                    }
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "Row {$rowCount}: Product={$productNumber}, ColorCode={$colorCode}, ColorFile={$colorFileBase}";
+                    
+                    if ($colorCode !== '' || $colorFileBase !== '') {
+                        $groupKey = $colorFileBase !== '' ? $colorFileBase : ('COLOR_' . $colorCode);
+                        $colorGroups[$groupKey][] = $data;
                     }
                     $allRows[] = $data;
                     $rowCount++;
@@ -277,94 +214,160 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                 $productCsvData = [];
                 $colorSwatchMapping = [];
                 $rossProductSwatches = [];
-                // For each color code group, collect images ONCE and assign to all products in that group
-                foreach ($colorGroups as $colorCode => $rows) {
-                    // Use the first row to determine folder structure
+                // For each color file group, collect images ONCE and assign to all products in that group
+                foreach ($colorGroups as $groupKey => $rows) {
                     $firstRow = $rows[0];
-                    $manufacturerCode = trim($firstRow['42 Manufacturer Code'] ?? $firstRow['Manufacturer Code'] ?? '');
-                    $brandRaw = trim($firstRow['B & C'] ?? $firstRow['Brand'] ?? '');
-                    // Only normalize for B & C, otherwise use as-is
-                    if (strtoupper(str_replace(' ', '', $brandRaw)) === 'B&C') {
-                        $brand = str_replace([' ', '&'], ['', ''], $brandRaw);
-                    } else {
-                        $brand = $brandRaw;
+                    $colorCode = trim((string)($firstRow['Color Code'] ?? ''));
+                    // DEBUG: Log which color group is being processed
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "Processing Group: {$groupKey}, ColorCode: {$colorCode}, Products: " . count($rows);
+                    
+                    // 🎯 Collect ALL Color File patterns from all rows in this group
+                    // (Different rows may have different Color File values even with same ColorCode)
+                    $colorFiles = [];
+                    foreach ($rows as $row) {
+                        $cf = trim($row['Color File'] ?? '');
+                        if (!empty($cf)) {
+                            $cfBase = preg_replace('/\.(jpg|jpeg|png)$/i', '', $cf);
+                            $colorFiles[$cfBase] = $cf;
+                        }
                     }
-                    $styleRaw = trim($firstRow['Master Article Number'] ?? '');
-                    $styleCode = preg_replace('/^M-FR/i', '', $styleRaw);
-                    if (!$manufacturerCode || !$brand || !$styleCode) {
+                    
+                    if (empty($colorFiles)) {
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "  SKIPPED: No Color File found in any row";
                         continue;
                     }
-                    $folderName1 = $manufacturerCode . '_' . $brand;
-                    $folderName2 = $manufacturerCode . '_' . str_replace(' ', '', $brandRaw);
-                    $styleFolder1 = $imageBaseDir . $folderName1 . '/' . $styleCode . '/';
-                    $styleFolder2 = $imageBaseDir . $folderName2 . '/' . $styleCode . '/';
-                    $styleFolder = '';
-                    if (is_dir($styleFolder1)) {
-                        $styleFolder = $styleFolder1;
-                    } else if (is_dir($styleFolder2)) {
-                        $styleFolder = $styleFolder2;
-                    } else {
-                        continue;
-                    }
-                    // Collect all image folders for dynamic selection
-                    $imageFolders = [
-                        'model'   => $styleFolder . 'Webshop Modelshots/',
-                        'front'   => $styleFolder . 'Flatshots/Front/',
-                        'details' => $styleFolder . 'Flatshots/Details/',
-                        'back'    => $styleFolder . 'Flatshots/Back/',
-                        'side'    => $styleFolder . 'Flatshots/Side/'
-                    ];
-                    // Gather all images from all folders
-                    $allImages = [];
-                    foreach ($imageFolders as $type => $dir) {
-                        if (is_dir($dir)) {
-                            foreach (glob($dir . '*.jpg') as $img) {
-                                $allImages[] = [
-                                    'type' => $type,
-                                    'path' => $img
-                                ];
+                    
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "  ColorFiles found: " . implode(', ', $colorFiles);
+                    
+                    // Image base directory
+                    $searchBaseDir = $kernel->getProjectDir().'/public/my-imports/ROSS/';
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "  Searching in: {$searchBaseDir}";
+                    
+                    // Try each Color File until we find images
+                    $allImagesRaw = [];
+                    $colorFileBase = '';
+                    
+                    foreach ($colorFiles as $cfBase => $cfFull) {
+                        // Search for all images with this color file pattern
+                        // Structure: /ROSS/Brand/Code/Subfolder/image.jpg = 3 levels deep
+                        
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "    Trying Color File: {$cfBase}";
+                        
+                        $searchPatterns = [
+                            // 4 levels: /ROSS/Brand/Code/Subfolder/Subsubfolder/fr_colorcode*.jpg
+                            $searchBaseDir . '*/*/*/*/fr_' . $cfBase . '*.jpg',
+                            // 3 levels: /ROSS/Brand/Code/Subfolder/fr_colorcode*.jpg
+                            $searchBaseDir . '*/*/*/fr_' . $cfBase . '*.jpg',
+                            // 2 levels (alternative structure)
+                            $searchBaseDir . '*/*/fr_' . $cfBase . '*.jpg',
+                            // 4 levels without fr_ prefix
+                            $searchBaseDir . '*/*/*/*/' . $cfBase . '*.jpg',
+                            // Without fr_ prefix
+                            $searchBaseDir . '*/*/*/' . $cfBase . '*.jpg',
+                            $searchBaseDir . '*/*/' . $cfBase . '*.jpg'
+                        ];
+                        
+                        $foundAny = false;
+                        foreach ($searchPatterns as $pattern) {
+                            $found = glob($pattern) ?: [];
+                            if (!empty($found)) {
+                                $GLOBALS['ROSS_DEBUG_LOG'][] = "      ✓ Pattern matched: " . str_replace($searchBaseDir, '', $pattern) . " found " . count($found);
+                                $allImagesRaw = array_unique(array_merge($allImagesRaw, $found));
+                                $foundAny = true;
                             }
                         }
-                    }
-
-                    // Prefer images that belong to current color code
-                    $colorScopedImages = $allImages;
-                    $normalizedColorCode = trim((string)$colorCode);
-                    if ($normalizedColorCode !== '') {
-                        $colorNeedle = '_' . $normalizedColorCode . '_';
-                        $matchedByColor = array_values(array_filter($allImages, static function ($imgInfo) use ($colorNeedle) {
-                            $fileName = basename((string)($imgInfo['path'] ?? ''));
-                            return stripos($fileName, $colorNeedle) !== false;
-                        }));
-
-                        if (!empty($matchedByColor)) {
-                            $colorScopedImages = $matchedByColor;
-                        }
-                    }
-
-                    // Dynamic cover: prefer model, else front, else any
-                    $coverImage = '';
-                    $coverFolder = '';
-                    foreach ($colorScopedImages as $imgInfo) {
-                        if ($imgInfo['type'] === 'model') {
-                            $coverImage = $imgInfo['path'];
-                            $coverFolder = $imageFolders['model'];
+                        
+                        // If images found with this color file, use it and break
+                        if (!empty($allImagesRaw)) {
+                            $colorFileBase = $cfBase;
+                            $GLOBALS['ROSS_DEBUG_LOG'][] = "    ✓ Using Color File Base: {$cfBase}";
                             break;
                         }
                     }
+                    
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "  Total images found: " . count($allImagesRaw);
+                    
+                    // Categorize images by type marker (M=Model, F=Front, D=Details, B=Back, S=Side)
+                    $allImages = [];
+                    foreach ($allImagesRaw as $img) {
+                        $basename = basename($img);
+                        $type = 'other';
+                        
+                        if (stripos($basename, '_M-') !== false || stripos($basename, '_M_') !== false) {
+                            $type = 'model';
+                        } elseif (stripos($basename, '_F-') !== false || stripos($basename, '_F_') !== false) {
+                            $type = 'front';
+                        } elseif (stripos($basename, '_D-') !== false || stripos($basename, '_D_') !== false) {
+                            $type = 'details';
+                        } elseif (stripos($basename, '_B-') !== false || stripos($basename, '_B_') !== false) {
+                            $type = 'back';
+                        } elseif (stripos($basename, '_S-') !== false || stripos($basename, '_S_') !== false) {
+                            $type = 'side';
+                        }
+                        
+                        $allImages[] = [
+                            'type' => $type,
+                            'path' => $img
+                        ];
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "    [{$type}] " . basename($img);
+                    }
+                    
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "  Total color-specific images found: " . count($allImages);
+
+                    // ✅ All images in $allImages are already color-specific (filtered by Color File pattern)
+                    $colorScopedImages = $allImages;
+                    
+                    if (empty($colorScopedImages)) {
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "  SKIPPED: No images found matching Color File pattern '{$colorFileBase}'";
+                        continue;
+                    }
+
+                    // 🎯 NEW LOGIC: Use Color File pattern matched images (colorScopedImages)
+                    // No folder checks needed - images already filtered by Color File pattern!
+                    
+                    $coverImage = '';
+                    $swatchImage = '';
+
+                    // 1️⃣ Model images (cover image)
+                    $modelImages = array_filter($colorScopedImages, function($imgInfo) {
+                        return $imgInfo['type'] === 'model';
+                    });
+                    if (!empty($modelImages)) {
+                        $coverImage = array_values($modelImages)[0]['path'];
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "    ✓ Model image (COVER): " . basename($coverImage);
+                    } else {
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "    ✗ No model images found";
+                    }
+
+                    // 2️⃣ Front images (swatch image)
+                    $frontImages = array_filter($colorScopedImages, function($imgInfo) {
+                        return $imgInfo['type'] === 'front';
+                    });
+                    if (!empty($frontImages)) {
+                        $swatchImage = array_values($frontImages)[0]['path'];
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "    ✓ Front image (SWATCH): " . basename($swatchImage);
+                    } else {
+                        $GLOBALS['ROSS_DEBUG_LOG'][] = "    ✗ No front images found";
+                    }
+
+                    // 3️⃣ Fallback order if no model image:
+                    // prefer FRONT first, then details, then back, then side
                     if (!$coverImage) {
-                        foreach ($colorScopedImages as $imgInfo) {
-                            if ($imgInfo['type'] === 'front') {
-                                $coverImage = $imgInfo['path'];
-                                $coverFolder = $imageFolders['front'];
+                        foreach (['front', 'details', 'back', 'side'] as $imageType) {
+                            $fallbackImages = array_filter($colorScopedImages, function($imgInfo) use ($imageType) {
+                                return $imgInfo['type'] === $imageType;
+                            });
+                            if (!empty($fallbackImages)) {
+                                $coverImage = array_values($fallbackImages)[0]['path'];
+                                $GLOBALS['ROSS_DEBUG_LOG'][] = "    ✓ Fallback {$imageType} image (COVER): " . basename($coverImage);
                                 break;
                             }
                         }
                     }
-                    if (!$coverImage && !empty($colorScopedImages)) {
-                        $coverImage = $colorScopedImages[0]['path'];
-                        $coverFolder = dirname($coverImage) . '/';
-                    }
+
+                    // DEBUG: Final status
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "    📊 FINAL: Cover=" . (empty($coverImage) ? '✗' : '✓' . basename($coverImage)) . ", Swatch=" . (empty($swatchImage) ? '✗' : '✓' . basename($swatchImage));
+
                     $colorName = trim((string)($firstRow['Color Name'] ?? $firstRow['40 Color Name'] ?? $firstRow['Color'] ?? $colorCode));
                     // Dynamic gallery: all except cover
                     $galleryImages = [];
@@ -374,14 +377,21 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                         }
                     }
                     // Rename logic (remove year, prepend fr_, set color code)
-                    $renameImage = function($imgPath) use ($colorCode) {
+                    $effectiveColorCode = $colorCode;
+                    if ($effectiveColorCode === '' && $colorFileBase !== '') {
+                        $cfParts = explode('_', $colorFileBase);
+                        if (count($cfParts) >= 3) {
+                            $effectiveColorCode = $cfParts[2];
+                        }
+                    }
+                    $renameImage = function($imgPath) use ($effectiveColorCode) {
                         $filename = basename($imgPath);
                         $filename = preg_replace('/-(20)?\d{2,4}(_\d{2})?/', '', $filename); // remove year
                         $filename = preg_replace('/\.(jpg|jpeg|png)$/i', '', $filename);
                         $filename = preg_replace('/^(fr_)+/', '', $filename);
                         $parts = explode('_', $filename);
-                        if (count($parts) >= 3) {
-                            $parts[2] = $colorCode;
+                        if (count($parts) >= 3 && $effectiveColorCode !== '') {
+                            $parts[2] = $effectiveColorCode;
                             $filename = implode('_', $parts);
                         }
                         // Remove trailing '-' after F (e.g., F- -> F)
@@ -423,9 +433,17 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                         $galleryImagesRel = implode('|', $galleryUrls);
                     }
 
-                    if (!empty($coverImageRel) && !empty($colorName)) {
-                        $colorSwatchMapping[$colorName] = $coverImageRel;
+                    // ✅ Swatch image URL generation (before loop for efficiency)
+                    $swatchImageRel = '';
+                    if (!empty($swatchImage)) {
+                        $swatchImageRenamed = $renameImage($swatchImage);
+                        $swatchImageAbs = dirname($swatchImage) . '/' . $swatchImageRenamed;
+                        $swatchImageRel = $domainPrefix . 'my-imports/ROSS/' . $makeRelPath($swatchImageAbs);
                     }
+                    if (!empty($swatchImageRel) && !empty($colorName)) {
+                        $colorSwatchMapping[$colorName] = $swatchImageRel;
+                    }
+
                     // Assign to all products in this color group
                     foreach ($rows as $data) {
                         $grossPrice = floatval($data[1] ?? 0);
@@ -435,22 +453,24 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                             $rossProductSwatches[] = [
                                 'product_number' => $productNumber,
                                 'color_name' => $colorName,
-                                'image_url' => $coverImageRel,
-                                'source_path' => $coverImage
+                                'image_url' => $swatchImageRel ?: '', // ✅ Use the URL version, not file path
+                                'source_path' => $swatchImage // ✅ Use actual swatch image source
                             ];
                         }
 
-                        $productCsvData[] = [
-                            'id' => Uuid::randomHex(),
-                            'name' =>  trim($data['Web Shop Article Name (Product Page, Listing)'] ?? ''),
-                            'stock' => 10,
-                            'tax_id' => '0197e3c80947729bbb9c9ca9f3238a05',
-                            'price' => $grossPrice,
-                            'product_number' => $productNumber,
-                            'swatches_image' => $coverImageRel,
-                            'cover_image' => $coverImageRel,
-                            'gallery_images' => $galleryImagesRel
-                        ];
+                    // Product CSV assignment
+                    $GLOBALS['ROSS_DEBUG_LOG'][] = "  Adding to CSV: Product={$productNumber}, CoverImage=" . (!empty($coverImageRel) ? '✓' : '✗');
+                    $productCsvData[] = [
+                        'id' => Uuid::randomHex(),
+                        'name' => trim($data['Web Shop Article Name (Product Page, Listing)'] ?? ''),
+                        'stock' => 10,
+                        'tax_id' => '0197e3c80947729bbb9c9ca9f3238a05',
+                        'price' => $grossPrice,
+                        'product_number' => $productNumber,
+                        'swatches_image' => $swatchImageRel, // ✅ front only, blank if no front image
+                        'cover_image' => $coverImageRel,
+                        'gallery_images' => $galleryImagesRel
+                    ];
                     }
                 }
 
@@ -490,12 +510,15 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                             exec($worker);
                         }
                         header('Content-Type: application/json');
+                        $debugLog = $GLOBALS['ROSS_DEBUG_LOG'] ?? [];
                         echo json_encode([
                             'success' => true,
                             'file_path' => $csvFilePath,
                             'products' => count($productCsvData),
                             'job_id' => $jobId,
-                            'auto_started' => !defined('IMPORT_PROCESSOR_MODE') && !empty($jobId)
+                            'auto_started' => !defined('IMPORT_PROCESSOR_MODE') && !empty($jobId),
+                            'color_groups' => array_keys($colorGroups),
+                            'debug_rows' => array_slice($debugLog, 0, 20)  // First 20 rows for debugging
                         ]);
                     } else {
                         header('Content-Type: application/json');
@@ -506,9 +529,12 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                     }
                 } else {
                     header('Content-Type: application/json');
+                    $debugLog = $GLOBALS['ROSS_DEBUG_LOG'] ?? [];
                     echo json_encode([
                         'success' => false,
-                        'message' => 'No products found in ROSS CSV'
+                        'message' => 'No products found in ROSS CSV',
+                        'color_groups' => array_keys($colorGroups ?? []),
+                        'debug_rows' => $debugLog  // Show all debug rows to understand the issue
                     ]);
                 }
                 exit;

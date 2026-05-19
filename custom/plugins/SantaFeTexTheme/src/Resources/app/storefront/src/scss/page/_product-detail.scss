@@ -461,6 +461,7 @@ h1, .h1, h2, .h2, h3, .h3, h4, .h4, h5, .h5, h6, .h6 {
                     .btn.btn-primary {
                         padding: 10px 33px;
                         line-height: normal;
+                        margin-top: 15px;
                         a{
                             color: #fff;
                             text-decoration: none;
@@ -504,6 +505,26 @@ h1, .h1, h2, .h2, h3, .h3, h4, .h4, h5, .h5, h6, .h6 {
                             font-size: .875rem;
                             color: #4a545b;
                             font-weight: 400;
+                        }
+                    }
+                    .product-detail-review-login {
+                        .card.login-card {
+                            .login-form {
+                                .login-cancel {
+                                    a.btn.btn-outline-secondary {
+                                        background: #c24900;
+                                        color: #fff;
+                                        border: none;
+                                        height: 50px;
+                                        line-height: 50px;
+                                        padding: 0 20px;
+                                        text-transform: uppercase;
+                                        font-size: 20px;
+                                        font-weight: normal;
+                                        margin-left: 18px;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -623,5 +644,42 @@ h1, .h1, h2, .h2, h3, .h3, h4, .h4, h5, .h5, h6, .h6 {
 .video-slider-sec {
     div#manufacturer-video-slider {
         padding: 0;
+    }
+}
+.is-ctl-product {
+    .cms-section {
+        .product-detail-buy {
+            .product-detail-form-container {
+                .quantity-selector-group{
+                    input.form-control {
+                        width: 100px;
+                        border-radius: 0;
+                        height: 41px;
+                        text-align: center;
+                        background-color: #f0f0f0;
+                        cursor: pointer;
+                        border: 1px solid #bcc1c7;
+                    }
+                    button{
+                         border: 1px solid #bcc1c7;
+                         background-color: #f0f0f0;
+                    }
+                }
+                button.btn.btn-block{
+                    width: 100%;
+                    border-color: #fff;
+                    display: flex;
+                    justify-content: center;
+                    align-items: center;
+                    background:#152b48;
+                    svg{
+                        fill: #fff;
+                    }
+                    &:hover{
+                        background:#f05b00;
+                    }
+                }
+            }
+        }
     }
 }

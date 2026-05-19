@@ -145,7 +145,6 @@
 {% block buy_widget_delivery_informations %}{% endblock %}
 {% block buy_widget_wishlist %}{% endblock %}
 {% block buy_widget_price %}
-{% if 'logged-in' in context.states %}
     <div class="product-detail-price-container">
         {% sw_include '@Storefront/storefront/component/buy-widget/buy-widget-price.html.twig' %}
     </div>
@@ -178,7 +177,7 @@
         {% endif %}
 
     </div>
-{% endif %}
+    
 {% endblock %}
 
 {% block buy_widget_buy_form %}
