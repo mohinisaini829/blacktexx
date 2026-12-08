@@ -141,6 +141,28 @@ function iterateSpreadsheetRows(string $filePath, callable $rowHandler, int $chu
     }
 }
 
+function combineRowWithHeader(array $header, array $rowData): array
+{
+    if (empty($header)) {
+        return [];
+    }
+
+    $headerCount = count($header);
+    $rowCount = count($rowData);
+
+    if ($rowCount < $headerCount) {
+        $rowData = array_pad($rowData, $headerCount, '');
+    } elseif ($rowCount > $headerCount) {
+        $rowData = array_slice($rowData, 0, $headerCount);
+    }
+
+    $normalizedHeader = array_map(static function ($columnName) {
+        return trim((string)$columnName);
+    }, $header);
+
+    return array_combine($normalizedHeader, $rowData) ?: [];
+}
+
 /* Product CSV ARRAY INDEX
 0 => id  
 1 => parent_id
@@ -437,12 +459,10 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                         return;
                     }
 
-                    $data = array_combine($header, $rowData);
-                    //print_r($data);die('kkkkkkk');
-                    $data = array_combine(
-                        array_map('trim', array_keys($data)),
-                        $data
-                    );
+                    $data = combineRowWithHeader($header, $rowData);
+                    if (empty($data)) {
+                        return;
+                    }
                     $ranges = [
                     1    => ["start" => 1,    "end" => 9],
                     10   => ["start" => 10,   "end" => 24],
@@ -459,8 +479,7 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                     // Loop quantity keys
                     foreach ($ranges as $qtyKey => $range) {
                         if (!empty($data[$qtyKey])) {
-                            $prices[$qtyKey] = $data[$qtyKey]; // सिर्फ qty=>price format
-                        }
+                            $prices[$qtyKey] = $data[$qtyKey];                        }
                     }
 
                     // Merge back into $data
@@ -696,12 +715,10 @@ if (isset($_POST['vendor']) && $_POST['vendor'] === 'ross') {
                             return;
                         }
 
-                        $data = array_combine($header, $rowData);
-                        //print_r($data);die('kkkkkkk');
-                        $data = array_combine(
-                            array_map('trim', array_keys($data)),
-                            $data
-                        );
+                        $data = combineRowWithHeader($header, $rowData);
+                        if (empty($data)) {
+                            return;
+                        }
                         //die('dsdfasfd');
                         $ranges = [
                             "Price 1"    => ["start" => 1,    "end" => 9],
@@ -1334,11 +1351,21 @@ file_put_contents($logFile, "[" . date('Y-m-d H:i:s') . "] Saving CSV to: " . $o
             $handle = fopen($outputPath, 'r');
             fgetcsv($handle, 0, ';'); // Skip header
             
+            $deletedProductIds = []; // Track products whose old tier prices have been deleted
+            
             while (($row = fgetcsv($handle, 0, ';')) !== false) {
                 try {
                     $tierPriceId = $row[0];
                     $productId = $row[1];
                     $ruleId = $row[2];
+
+                    // Delete existing tier prices for this product before first insert
+                    if (!in_array($productId, $deletedProductIds)) {
+                        $delStmt = $db->prepare("DELETE FROM product_price WHERE product_id = UNHEX(?) AND version_id = UNHEX('0fa91ce3e96a4bc2be4bd9ce752c3425')");
+                        $delStmt->execute([$productId]);
+                        file_put_contents($logFile, "[" . date('Y-m-d H:i:s') . "] Deleted old tier prices for product: $productId\n", FILE_APPEND);
+                        $deletedProductIds[] = $productId;
+                    }
                     $priceNet = floatval($row[3]);
                     $priceGross = floatval($row[4]);
                     $quantityStart = intval($row[5]);
