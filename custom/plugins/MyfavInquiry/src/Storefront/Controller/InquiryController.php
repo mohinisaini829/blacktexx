@@ -71,10 +71,7 @@ private EntityRepository $productRepository;
         name: 'frontend.myfav.inquiry.add',
         methods: ['POST'],
         defaults: [
-            '_routeScope' => ['storefront'], // yeh zaruri hai
-            'csrf_protected' => false,       // agar XHR request aur CSRF disabled
-            'XmlHttpRequest' => true          // optional, agar sirf AJAX ke liye
-        ]
+            '_routeScope' => ['storefront'],            'csrf_protected' => false,                  'XmlHttpRequest' => true                 ]
     )]
     #[StorefrontRoute]
     public function addLineItems(RequestDataBag $requestDataBag, SalesChannelContext $salesChannelContext): Response
@@ -166,8 +163,7 @@ private EntityRepository $productRepository;
         methods: ['POST'], 
         defaults: [
             '_captcha' => true,
-            '_routeScope' => ['storefront']   // <- ye zaruri hai
-        ]
+            '_routeScope' => ['storefront']          ]
     )]
     #[StorefrontRoute]
     public function send(Request $request, RequestDataBag $data, SalesChannelContext $salesChannelContext): Response
